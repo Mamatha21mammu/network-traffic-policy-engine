@@ -63,29 +63,28 @@ public class packetcapture {
 
             System.out.println("\nSingle-threaded benchmark started...");
             System.out.println("Duration: "
-                    + CAPTURE_DURATION_SECONDS + " seconds\n");
+                    + CAPTURE_DURATION_SECONDS + " seconds");
+            System.out.println("Waiting for packets...\n");
 
             long startTime = System.nanoTime();
 
             while (System.nanoTime() - startTime
                     < CAPTURE_DURATION_SECONDS * 1_000_000_000L) {
 
-                Packet packet = handle.getNextPacket();
+                // Dispatch at most one packet, then return to the timer check.
+                handle.dispatch(1, packet -> {
 
-                if (packet == null) {
-                    continue;
-                }
+                    stats.captured++;
 
-                stats.captured++;
+                    long processingStart = System.nanoTime();
 
-                long processingStart = System.nanoTime();
+                    processPacket(packet, detector, stats);
 
-                processPacket(packet, detector, stats);
+                    stats.processingNanos +=
+                            System.nanoTime() - processingStart;
 
-                stats.processingNanos +=
-                        System.nanoTime() - processingStart;
-
-                stats.processed++;
+                    stats.processed++;
+                });
             }
 
             long endTime = System.nanoTime();
@@ -101,8 +100,6 @@ public class packetcapture {
             Packet packet,
             PortScanDetector detector,
             Stats stats) {
-
-        EthernetPacket eth = packet.get(EthernetPacket.class);
 
         IpV4Packet ip4 = packet.get(IpV4Packet.class);
         IpV6Packet ip6 = packet.get(IpV6Packet.class);
@@ -173,6 +170,7 @@ public class packetcapture {
             double elapsedSeconds) {
 
         double packetsPerSecond =
+                elapsedSeconds == 0 ? 0 :
                 stats.processed / elapsedSeconds;
 
         double averageProcessingTime =
@@ -184,7 +182,7 @@ public class packetcapture {
         System.out.println("Duration: "
                 + String.format("%.2f", elapsedSeconds) + " seconds");
 
-        System.out.println("Packets captured: " + stats.captured);
+        System.out.println("Packets received by Java: " + stats.captured);
         System.out.println("Packets processed: " + stats.processed);
 
         System.out.println("\nProtocol statistics:");
@@ -198,7 +196,6 @@ public class packetcapture {
         System.out.println("ICMP: " + stats.icmp);
 
         System.out.println("\nSecurity:");
-
         System.out.println("Alerts: " + stats.alerts);
 
         System.out.println("\nPerformance:");
