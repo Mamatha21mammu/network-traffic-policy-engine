@@ -62,10 +62,30 @@ public final class PacketAnalyzer {
                         src, dst, t.getDstPort().valueAsInt(), frame.tsMillis());
                 if (level != PortScanDetector.Level.NORMAL) stats.alerts++;
             }
+            byte[] pl = payloadOf(tcp.getPayload());
+            if (pl != null) {
+                if (DomainExtractor.isClientHello(pl)) {                 // HTTPS: first packet of a connection
+                    stats.tlsClientHello++;
+                    String sni = DomainExtractor.sni(pl);
+                    if (sni != null) { stats.tlsSni++; stats.domain(sni).tls++; }
+                } else {
+                    String host = DomainExtractor.httpHost(pl);          // plain HTTP request
+                    if (host != null) { stats.httpHost++; stats.domain(host).http++; }
+                }
+            }
         } else if (udp != null) {
             stats.udp++;
+            UdpPacket.UdpHeader u = udp.getHeader();
+            if (u.getDstPort().valueAsInt() == 53) {                     // DNS question going to a resolver
+                String name = DomainExtractor.dnsQuery(payloadOf(udp.getPayload()));
+                if (name != null) { stats.dnsQueries++; stats.domain(name).dns++; }
+            }
         } else if (icmp != null) {
             stats.icmp++;
         }
+    }
+
+    private static byte[] payloadOf(Packet payload) {
+        return payload == null ? null : payload.getRawData();
     }
 }

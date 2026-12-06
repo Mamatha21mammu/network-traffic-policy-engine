@@ -25,13 +25,35 @@ public final class BenchmarkMain {
         switch (args[0]) {
             case "generate" -> {
                 int n = Integer.parseInt(args[1].replace("_", ""));
-                SyntheticPcap.generate(n, Path.of(args[2]), 42);
-                System.out.println("Wrote " + n + " synthetic packets to " + args[2]);
+                boolean withDomains = args.length > 3 && args[3].equals("--domains");
+                SyntheticPcap.generate(n, Path.of(args[2]), 42, withDomains);
+                System.out.println("Wrote " + n + " synthetic packets to " + args[2]
+                        + (withDomains ? " (with DNS/TLS/HTTP domain traffic)" : ""));
             }
+            case "domains" -> domains(args);
             case "capture" -> LiveCapture.captureToFile(Integer.parseInt(args[1]), Path.of(args[2]));
             case "bench"   -> bench(args);
             default        -> usage();
         }
+    }
+
+    /** Phase 5.1: read a capture and list which sites it talked to. */
+    private static void domains(String[] args) throws Exception {
+        int top = 25;
+        for (int i = 2; i < args.length; i++) {
+            if (args[i].equals("--top")) top = Integer.parseInt(args[++i]);
+        }
+        List<Frame> frames = PcapFile.read(Path.of(args[1]));
+        Result r = SingleThreadEngine.run(frames);
+        Stats s = r.stats();
+
+        System.out.println("Packets analysed : " + s.processed + "  (TCP " + s.tcp + ", UDP " + s.udp + ")");
+        System.out.println("DNS queries      : " + s.dnsQueries);
+        System.out.printf("TLS ClientHello  : %d, SNI readable in %d (%.0f%%)%n", s.tlsClientHello, s.tlsSni,
+                s.tlsClientHello == 0 ? 0.0 : 100.0 * s.tlsSni / s.tlsClientHello);
+        System.out.println("HTTP requests    : " + s.httpHost);
+        System.out.println("Unique domains   : " + s.domains.size() + "\n");
+        s.printDomains(top);
     }
 
     private static void bench(String[] args) throws Exception {
@@ -141,7 +163,8 @@ public final class BenchmarkMain {
     private static void usage() {
         System.out.println("""
                 Usage:
-                  generate <packets> <out.pcap>
+                  generate <packets> <out.pcap> [--domains]
+                  domains  <file.pcap> [--top 25]
                   capture  <seconds> <out.pcap>
                   bench    <file.pcap> [--mode single|multi|both] [--workers 2,4,8] [--runs 3]
                                        [--batch 256] [--queue 64] [--baseline <ms>] [--drop]

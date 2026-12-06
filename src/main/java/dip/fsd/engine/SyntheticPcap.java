@@ -15,8 +15,20 @@ public final class SyntheticPcap {
 
     private SyntheticPcap() { }
 
+    /** Names used when generating DNS / TLS / HTTP traffic (".test" is reserved, nothing real). */
+    private static final String[] DOMAINS = {
+            "www.youtube.com", "www.google.com", "github.com", "en.wikipedia.org", "cdn.example.com",
+            "api.openai.com", "mail.google.com", "i.ytimg.com", "fonts.gstatic.com", "www.instagram.com",
+            "stackoverflow.com", "login.microsoftonline.com", "static.example.org", "news.example.net",
+            "suspicious-example.test", "adult-example.test", "tracker.ads-example.test", "update.example.io"};
+
     public static void generate(int count, Path out, long seed) throws IOException {
+        generate(count, out, seed, false);
+    }
+
+    public static void generate(int count, Path out, long seed, boolean domains) throws IOException {
         Random rnd = new Random(seed);
+        Random rnd2 = new Random(seed + 1);          // only used when domains == true, so the default file never changes
         long ts = 1_700_000_000_000_000L;                      // microseconds
         byte[] macA = {0x02, 0, 0, 0, 0, 1}, macB = {0x02, 0, 0, 0, 0, 2};
         int scanner = ip(192, 168, 1, 66), router = ip(192, 168, 1, 1);
@@ -40,8 +52,10 @@ public final class SyntheticPcap {
                 int client = ip(192, 168, 1, 2 + rnd.nextInt(49));
                 int server = ip(34, rnd.nextInt(4), 0, 1 + rnd.nextInt(50));
                 int r = rnd.nextInt(100);
-                byte[] frame;
-                if (r < 62) {                                  // TCP
+                byte[] frame = domains ? domainPacket(rnd2, macA, macB, client, server) : null;
+                if (frame != null) {
+                    // DNS / TLS / HTTP packet already built
+                } else if (r < 62) {                           // TCP
                     int x = rnd.nextInt(100);
                     int flags = x < 4 ? SYN : x < 8 ? (SYN | ACK) : x < 13 ? (FIN | ACK)
                               : x < 45 ? (PSH | ACK) : ACK;
@@ -64,6 +78,63 @@ public final class SyntheticPcap {
                 i++;
             }
         }
+    }
+
+    // ---------- domain traffic (only when domains == true) ----------
+
+    private static byte[] domainPacket(Random r2, byte[] macA, byte[] macB, int client, int server) {
+        int x = r2.nextInt(100);
+        if (x >= 18) return null;                                  // 82% stays ordinary traffic
+        String domain = DOMAINS[(int) (Math.abs(r2.nextGaussian()) * 4) % DOMAINS.length];
+        if (x < 7)  return withPayload(macA, macB, client, server, 17, 40000 + r2.nextInt(20000), 53, 0x00, dnsQuery(domain, r2));
+        if (x < 15) return withPayload(macA, macB, client, server, 6, 50000 + r2.nextInt(10000), 443, PSH | ACK, clientHello(domain, r2));
+        return withPayload(macA, macB, client, server, 6, 50000 + r2.nextInt(10000), 80, PSH | ACK,
+                ("GET /index.html HTTP/1.1\r\nHost: " + domain + "\r\nUser-Agent: demo\r\nAccept: */*\r\n\r\n").getBytes());
+    }
+
+    private static byte[] withPayload(byte[] dm, byte[] sm, int src, int dst, int proto, int sp, int dp, int flags, byte[] pl) {
+        int l4 = proto == 6 ? 20 : 8;
+        ByteBuffer b = ByteBuffer.allocate(14 + 20 + l4 + pl.length);
+        eth(b, dm, sm, 0x0800);
+        ipv4(b, 20 + l4 + pl.length, proto, src, dst);
+        if (proto == 6) {
+            b.putShort((short) sp).putShort((short) dp).putInt(1000).putInt(2000)
+             .put((byte) 0x50).put((byte) flags).putShort((short) 65535).putShort((short) 0).putShort((short) 0);
+        } else {
+            b.putShort((short) sp).putShort((short) dp).putShort((short) (8 + pl.length)).putShort((short) 0);
+        }
+        b.put(pl);
+        return b.array();
+    }
+
+    private static byte[] dnsQuery(String name, Random r2) {
+        ByteBuffer b = ByteBuffer.allocate(12 + name.length() + 2 + 4);
+        b.putShort((short) r2.nextInt(65536)).putShort((short) 0x0100).putShort((short) 1)
+         .putShort((short) 0).putShort((short) 0).putShort((short) 0);
+        for (String label : name.split("\\.")) { b.put((byte) label.length()); b.put(label.getBytes()); }
+        b.put((byte) 0).putShort((short) 1).putShort((short) 1);            // type A, class IN
+        return b.array();
+    }
+
+    /** A minimal but well-formed TLS 1.3-style ClientHello carrying an SNI extension. */
+    private static byte[] clientHello(String host, Random r2) {
+        byte[] h = host.getBytes();
+        int sniExt = 2 + 1 + 2 + h.length;                                  // list len + type + name len + name
+        int exts = (4 + sniExt) + 7;                                        // sni ext + supported_versions ext
+        int body = 2 + 32 + 1 + 32 + 2 + 4 + 2 + 2 + exts;                  // version..extensions (compression = 2 bytes: len+null)
+        ByteBuffer b = ByteBuffer.allocate(5 + 4 + body);
+        b.put((byte) 0x16).put((byte) 3).put((byte) 1).putShort((short) (4 + body));
+        b.put((byte) 1).put((byte) 0).putShort((short) body);
+        b.putShort((short) 0x0303);
+        byte[] random = new byte[32]; r2.nextBytes(random); b.put(random);
+        b.put((byte) 32); byte[] sid = new byte[32]; r2.nextBytes(sid); b.put(sid);
+        b.putShort((short) 4).putShort((short) 0x1301).putShort((short) 0x1302);
+        b.put((byte) 1).put((byte) 0);
+        b.putShort((short) exts);
+        b.putShort((short) 0).putShort((short) sniExt).putShort((short) (sniExt - 2))
+         .put((byte) 0).putShort((short) h.length).put(h);
+        b.putShort((short) 0x002b).putShort((short) 3).put((byte) 2).putShort((short) 0x0304);
+        return b.array();
     }
 
     // ---------- packet builders ----------
