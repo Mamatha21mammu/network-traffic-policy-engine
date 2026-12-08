@@ -18,8 +18,17 @@ public final class DomainExtractor {
 
     // ---------------- DNS ----------------
 
+    /** A DNS question: the name asked for and the record type (1 = A, 28 = AAAA, 65 = HTTPS ...). */
+    public record DnsQuestion(String name, int type) { }
+
     /** @return the queried name if this is a standard DNS *query*, else null (responses are ignored). */
     public static String dnsQuery(byte[] p) {
+        DnsQuestion q = dnsQuestion(p);
+        return q == null ? null : q.name();
+    }
+
+    /** @return the first question of a standard DNS query, or null. */
+    public static DnsQuestion dnsQuestion(byte[] p) {
         if (p == null || p.length < 17) return null;
         int flags = u16(p, 2);
         if ((flags & 0xF800) != 0) return null;              // QR=1 (response) or non-standard opcode
@@ -40,7 +49,9 @@ public final class DomainExtractor {
             pos += 1 + len;
             if (sb.length() > 253) return null;
         }
-        return sb.length() == 0 ? null : sb.toString();
+        if (sb.length() == 0) return null;
+        int type = pos + 3 <= p.length ? u16(p, pos + 1) : 0;                 // QTYPE follows the terminating zero
+        return new DnsQuestion(sb.toString(), type);
     }
 
     // ---------------- TLS ----------------

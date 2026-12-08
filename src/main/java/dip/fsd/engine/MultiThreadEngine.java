@@ -8,7 +8,7 @@ import java.util.concurrent.*;
  * Producer-consumer engine.
  *
  *   producer (this thread, stands in for the capture thread)
- *        |  FlowRouter picks a worker by src->dst hash
+ *        |  FlowRouter picks a worker by a SYMMETRIC hash of the two IPs
  *        v
  *   BlockingQueue #0 ... #N-1   (one per worker, holds BATCHES of frames)
  *        v
@@ -31,6 +31,11 @@ public final class MultiThreadEngine {
      */
     public static Result run(List<Frame> frames, int workers, int batchSize,
                              int queueCapacityBatches, boolean dropWhenFull) throws Exception {
+        return run(frames, workers, batchSize, queueCapacityBatches, dropWhenFull, EngineContext.defaults());
+    }
+
+    public static Result run(List<Frame> frames, int workers, int batchSize,
+                             int queueCapacityBatches, boolean dropWhenFull, EngineContext ctx) throws Exception {
 
         List<BlockingQueue<List<Frame>>> queues = new ArrayList<>();
         for (int i = 0; i < workers; i++) queues.add(new ArrayBlockingQueue<>(queueCapacityBatches));
@@ -43,12 +48,13 @@ public final class MultiThreadEngine {
         for (int i = 0; i < workers; i++) {
             final BlockingQueue<List<Frame>> q = queues.get(i);
             futures.add(pool.submit(() -> {
-                PacketAnalyzer analyzer = new PacketAnalyzer();
+                PacketAnalyzer analyzer = new PacketAnalyzer(ctx);
                 while (true) {
                     List<Frame> batch = q.take();
                     if (batch == POISON) break;
                     for (Frame f : batch) analyzer.process(f);
                 }
+                analyzer.finish();
                 return analyzer.stats();
             }));
         }
@@ -76,6 +82,7 @@ public final class MultiThreadEngine {
 
         Stats total = new Stats();
         for (Future<Stats> fu : futures) total.merge(fu.get());
+        ctx.finalizeInto(total);
         long elapsed = System.nanoTime() - start;
         pool.shutdown();
 

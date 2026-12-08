@@ -33,11 +33,17 @@ public final class SyntheticPcap {
         byte[] macA = {0x02, 0, 0, 0, 0, 1}, macB = {0x02, 0, 0, 0, 0, 2};
         int scanner = ip(192, 168, 1, 66), router = ip(192, 168, 1, 1);
         int nextScan = 5_000;
+        // --domains mode only: a slower baseline (about 1,000 packets/s) so a burst stands out, plus planted events
+        int spikeStart = (int) (count * 0.6), spikeEnd = spikeStart + Math.min(15_000, count / 10);
+        int repeatAt = (int) (count * 0.3);
+        boolean repeatDone = false;
+        int nextExtra = 2_000;
 
         try (PcapFile.Writer w = new PcapFile.Writer(out)) {
             int i = 0;
             while (i < count) {
-                ts += 50 + rnd.nextInt(100);
+                int jitter = rnd.nextInt(100);
+                ts += domains ? (i >= spikeStart && i < spikeEnd ? 40 : 800 + jitter * 4L) : 50 + jitter;
 
                 if (i == nextScan) {                           // a port-scan burst
                     int ports = 20 + rnd.nextInt(80);
@@ -46,6 +52,30 @@ public final class SyntheticPcap {
                         w.write(tcp(macA, macB, scanner, router, 40000, p, SYN, 0, rnd), ts);
                     }
                     nextScan += 5_000 + rnd.nextInt(10_000);
+                    continue;
+                }
+
+                if (domains && !repeatDone && i >= repeatAt && i + 60 <= count) {     // 60 connection attempts to one SSH port
+                    repeatDone = true;
+                    int brute = ip(192, 168, 1, 77), target = ip(34, 9, 9, 9);
+                    for (int k = 0; k < 60; k++, i++) {
+                        ts += 50_000;
+                        w.write(tcp(macA, macB, brute, target, 41000 + k, 22, SYN, 0, rnd2), ts);
+                    }
+                    continue;
+                }
+                if (domains && i >= nextExtra && i + 4 <= count) {                    // a generated-looking name, telnet, a listed IP
+                    nextExtra += 3_000 + rnd2.nextInt(2_000);
+                    int cl = ip(192, 168, 1, 2 + rnd2.nextInt(49));
+                    String dga = randomLabel(rnd2, 26) + ".dga-example.test";
+                    w.write(withPayload(macA, macB, cl, ip(192, 168, 1, 1), 17, 40000 + rnd2.nextInt(20000), 53, 0, dnsQuery(dga, rnd2)), ts);
+                    ts += 300;
+                    w.write(withPayload(macA, macB, cl, ip(34, 1, 0, 5), 6, 50000 + rnd2.nextInt(10000), 443, PSH | ACK, clientHello(dga, rnd2)), ts);
+                    ts += 300;
+                    w.write(tcp(macA, macB, cl, ip(34, 1, 0, 6), 51000 + rnd2.nextInt(1000), 23, SYN, 0, rnd2), ts);
+                    ts += 300;
+                    w.write(tcp(macA, macB, cl, ip(203, 0, 113, 7), 52000 + rnd2.nextInt(1000), 443, SYN, 0, rnd2), ts);
+                    i += 4;
                     continue;
                 }
 
@@ -81,6 +111,13 @@ public final class SyntheticPcap {
     }
 
     // ---------- domain traffic (only when domains == true) ----------
+
+    private static String randomLabel(Random r2, int len) {
+        String chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+        StringBuilder sb = new StringBuilder();
+        for (int k = 0; k < len; k++) sb.append(chars.charAt(r2.nextInt(chars.length())));
+        return sb.toString();
+    }
 
     private static byte[] domainPacket(Random r2, byte[] macA, byte[] macB, int client, int server) {
         int x = r2.nextInt(100);
@@ -139,7 +176,7 @@ public final class SyntheticPcap {
 
     // ---------- packet builders ----------
 
-    private static int ip(int a, int b, int c, int d) { return (a << 24) | (b << 16) | (c << 8) | d; }
+    static int ip(int a, int b, int c, int d) { return (a << 24) | (b << 16) | (c << 8) | d; }
 
     private static void eth(ByteBuffer b, byte[] dst, byte[] src, int type) {
         b.put(dst).put(src).putShort((short) type);
@@ -163,7 +200,7 @@ public final class SyntheticPcap {
         b.put(p);
     }
 
-    private static byte[] tcp(byte[] dm, byte[] sm, int src, int dst, int sp, int dp,
+    static byte[] tcp(byte[] dm, byte[] sm, int src, int dst, int sp, int dp,
                               int flags, int payload, Random rnd) {
         ByteBuffer b = ByteBuffer.allocate(14 + 20 + 20 + payload);
         eth(b, dm, sm, 0x0800);

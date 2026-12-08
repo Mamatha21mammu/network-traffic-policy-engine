@@ -8,14 +8,21 @@ public final class SingleThreadEngine {
     private SingleThreadEngine() { }
 
     public static Result run(List<Frame> frames) {
-        PacketAnalyzer analyzer = new PacketAnalyzer();
+        return run(frames, EngineContext.defaults());
+    }
+
+    public static Result run(List<Frame> frames, EngineContext ctx) {
+        PacketAnalyzer analyzer = new PacketAnalyzer(ctx);
 
         long start = System.nanoTime();
         for (Frame f : frames) {
             analyzer.process(f);
         }
+        analyzer.finish();
+        Stats stats = analyzer.stats();
+        ctx.finalizeInto(stats);
         long elapsed = System.nanoTime() - start;
 
-        return new Result("single-thread", 1, frames.size(), analyzer.stats(), elapsed, 0);
+        return new Result("single-thread", 1, frames.size(), stats, elapsed, 0);
     }
 }
