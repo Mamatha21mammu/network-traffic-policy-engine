@@ -1,0 +1,27 @@
+# Phase 5 rules. One rule per line, '#' starts a comment.
+#
+#   block-domain  example.com      flags example.com AND all its subdomains   (HIGH)
+#   block-domain  *.example.com    flags subdomains only
+#   watch-domain  example.org      same matching, lower severity              (MEDIUM)
+#   allow-domain  mail.example.com exempts a domain; the MOST SPECIFIC rule wins
+#   block-ip      203.0.113.7      one IP, or an IPv4 range like 10.0.0.0/8 (matches source OR destination)
+#   block-port    23               destination port
+#   block-app     TikTok           application name (YouTube, Facebook, TikTok, Netflix, Reddit, ...)
+#
+# Everything is FLAGGED (alerts), nothing is blocked yet.
+
+# Domains (the .test names are reserved for examples; they appear in the synthetic traffic)
+block-domain  adult-example.test
+block-domain  *.ads-example.test
+watch-domain  suspicious-example.test
+
+# An exemption: the more specific allow rule beats the broader block rule
+block-domain  example.com
+allow-domain  cdn.example.com
+
+# Ports and addresses
+block-port    23
+block-ip      203.0.113.0/24
+
+# Applications
+block-app     TikTok
