@@ -19,6 +19,7 @@ final class SelfTest {
         dns();
         heuristics();
         flows();
+        traffic();
         System.out.println(failures == 0 ? "selftest: all " + total + " checks passed" : "selftest: " + failures + " of " + total + " checks FAILED");
         return failures == 0;
     }
@@ -90,6 +91,25 @@ final class SelfTest {
         check(d != null && d.name().equals("www.abc") && d.type() == 28, "DNS question name + type (AAAA)");
         q[2] = (byte) 0x81;                                     // QR=1: a response, must be ignored
         check(DomainExtractor.dnsQuestion(q) == null, "DNS responses are ignored");
+    }
+
+    private static void traffic() {
+        // 60 quiet seconds (~30 packets/s) with ordinary page-load bursts of 600 packets: nothing should fire
+        TrafficMonitor quiet = new TrafficMonitor(new DetectionConfig());
+        for (int sec = 0; sec < 60; sec++) {
+            int n = (sec % 15 == 7) ? 600 : 30;
+            for (int k = 0; k < n; k++) quiet.record(sec * 1000L + k, 1_000);
+        }
+        check(quiet.detect(true).isEmpty(), "ordinary page-load bursts must not raise traffic alerts");
+
+        // a real burst lasting 3 seconds = exactly ONE alert
+        TrafficMonitor burst = new TrafficMonitor(new DetectionConfig());
+        for (int sec = 0; sec < 60; sec++) {
+            int n = (sec >= 30 && sec <= 32) ? 20_000 : 30;
+            for (int k = 0; k < n; k++) burst.record(sec * 1000L + (k % 1000), 1_000);
+        }
+        check(burst.detect(true).size() == 1, "a 3-second burst must raise one alert");
+        check(burst.detect(true).isEmpty(), "the same burst is not reported twice");
     }
 
     private static void flows() {

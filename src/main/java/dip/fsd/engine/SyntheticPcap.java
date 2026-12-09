@@ -34,7 +34,7 @@ public final class SyntheticPcap {
         int scanner = ip(192, 168, 1, 66), router = ip(192, 168, 1, 1);
         int nextScan = 5_000;
         // --domains mode only: a slower baseline (about 1,000 packets/s) so a burst stands out, plus planted events
-        int spikeStart = (int) (count * 0.6), spikeEnd = spikeStart + Math.min(15_000, count / 10);
+        int spikeStart = (int) (count * 0.6), spikeEnd = spikeStart + Math.min(40_000, count / 5);
         int repeatAt = (int) (count * 0.3);
         boolean repeatDone = false;
         int nextExtra = 2_000;

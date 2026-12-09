@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.LongAdder;
  * Basic traffic anomaly detection: packets and bytes per second (by packet time), shared by all workers
  * (sums commute, so the totals are identical however packets were split between threads).
  *
+ * Consecutive spike seconds are ONE burst and raise ONE alert (at its first second).
  * A second is a SPIKE when it is far above the typical second: above median + k*sigma (a robust MAD-based
  * sigma), at least `ratio` times the median, and above an absolute floor so quiet links don't cry wolf.
  */
@@ -58,11 +59,13 @@ public final class TrafficMonitor {
             if (reported.contains(sec)) continue;
             boolean sp = spike(pk[i], bp, cfg.spikeMinPackets), sb = spike(by[i], bb, cfg.spikeMinBytes);
             if (!sp && !sb) continue;
+            boolean continuation = reported.contains(sec - 1);       // the burst was already announced one second ago
             reported.add(sec);
+            if (continuation) continue;
             String detail = String.format(Locale.ROOT, "%,d packets/s (typical %,.0f) and %,d bytes/s (typical %,.0f)",
                     pk[i], bp[0], by[i], bb[0]);
             out.add(new Alert(sec * 1000, Alert.Type.TRAFFIC_SPIKE, Alert.Severity.MEDIUM, "-", "-", 0, "-", null,
-                    "Traffic volume far above the usual rate", detail));
+                    "Traffic burst far above the usual rate", "burst starts: " + detail));
         }
         return out;
     }

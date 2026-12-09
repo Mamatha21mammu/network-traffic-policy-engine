@@ -17,10 +17,10 @@ public final class DetectionConfig {
     public double suspiciousEntropy = 3.6;
     public int longNameLen = 70;
 
-    /** Traffic spikes: need this many seconds of history; a second is a spike if it clears all three tests. */
+    /** Traffic spikes: need this many seconds of history; a second is a spike if it clears all three tests. Consecutive spike seconds count as ONE burst. */
     public int spikeMinBuckets = 20;
-    public double spikeMadFactor = 6;
-    public double spikeRatio = 3;
-    public long spikeMinPackets = 200;
-    public long spikeMinBytes = 1_000_000;
+    public double spikeMadFactor = 8;
+    public double spikeRatio = 10;
+    public long spikeMinPackets = 1_000;
+    public long spikeMinBytes = 5_000_000;
 }

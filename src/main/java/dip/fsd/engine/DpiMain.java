@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   selftest                                               quick built-in checks
  *
  * Detection tuning (any command): --repeat N  (SYNs to one host:port in 10 s that count as "repeated attempts")
+ *                                  --spike-packets N / --spike-bytes N  (minimum packets or bytes in ONE second to count as a burst)
  */
 public final class DpiMain {
 
@@ -189,6 +190,8 @@ public final class DpiMain {
     private static DetectionConfig config(Map<String, String> opt) {
         DetectionConfig c = new DetectionConfig();
         c.repeatThreshold = intOpt(opt, "--repeat", c.repeatThreshold);
+        c.spikeMinPackets = intOpt(opt, "--spike-packets", (int) c.spikeMinPackets);
+        c.spikeMinBytes = Long.parseLong(opt.getOrDefault("--spike-bytes", String.valueOf(c.spikeMinBytes)));
         return c;
     }
 
@@ -213,6 +216,7 @@ public final class DpiMain {
                   rules    <rules.txt>
                   selftest
                 Any command: --repeat N   (SYNs to one host:port in 10 s that count as repeated attempts, default 25)
+                             --spike-packets N   (default 1000)   --spike-bytes N   (default 5000000)
                 """);
     }
 }
