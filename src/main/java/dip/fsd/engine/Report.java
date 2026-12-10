@@ -44,10 +44,17 @@ public final class Report {
         s.printDomains(topDomains);
 
         // ---- alerts ----
-        System.out.println("\n--- Alerts (traffic is FLAGGED, not blocked) ---");
+        System.out.println("\n--- Alerts (monitor-only: traffic is reported, never blocked) ---");
         if (s.totalAlerts() == 0) {
             System.out.println("None.");
         } else {
+            long flagged = 0, detected = 0;
+            for (Map.Entry<String, Long> e : s.alertsByType.entrySet()) {
+                if (Alert.Type.valueOf(e.getKey()).ruleBased()) flagged += e.getValue(); else detected += e.getValue();
+            }
+            System.out.println(fmt("  %-9s %,6d   matched a rule from your rules file", Alert.FLAGGED, flagged));
+            System.out.println(fmt("  %-9s %,6d   found by a built-in detector", Alert.DETECTED, detected));
+            System.out.println();
             for (Map.Entry<String, Long> e : s.alertsByType.entrySet()) System.out.println(fmt("  %-22s %,d", e.getKey(), e.getValue()));
             System.out.println(fmt("  %-22s %,d  (identical alerts within the cooldown are counted here, not repeated)",
                     "duplicates suppressed", s.alertsSuppressed));

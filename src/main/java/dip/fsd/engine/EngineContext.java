@@ -14,6 +14,9 @@ public final class EngineContext {
     public final AlertSink sink;                       // may be null
     public final AtomicLong alertCount = new AtomicLong();   // for the live status line
 
+    /** When true, only alerts caused by YOUR rules are raised; the built-in detectors stay silent. */
+    public volatile boolean ruleAlertsOnly;
+
     private final Stats global = new Stats();          // alerts that don't belong to one worker (traffic spikes)
 
     public EngineContext(RuleManager rules, DetectionConfig cfg, AlertSink sink) {
@@ -28,6 +31,7 @@ public final class EngineContext {
 
     /** Looks for new traffic spikes and raises them. */
     public synchronized void scanTraffic(boolean includeLastSecond) {
+        if (ruleAlertsOnly) return;                        // traffic bursts are not rule matches
         for (Alert a : traffic.detect(includeLastSecond)) {
             global.addAlert(a);
             alertCount.incrementAndGet();

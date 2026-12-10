@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   rules    <rules.txt>                                   check a rules file
  *   selftest                                               quick built-in checks
  *
+ * Any command: --rules-only   raise alerts ONLY for traffic that matches your rules file (built-in detectors stay silent)
  * Detection tuning (any command): --repeat N  (SYNs to one host:port in 10 s that count as "repeated attempts")
  *                                  --spike-packets N / --spike-bytes N  (minimum packets or bytes in ONE second to count as a burst)
  */
@@ -49,7 +50,7 @@ public final class DpiMain {
         DetectionConfig cfg = config(opt);
         System.out.println("Loaded " + frames.size() + " packets from " + pos.get(0) + " | workers: " + workers);
 
-        EngineContext ctx = new EngineContext(rm, cfg, null);
+        EngineContext ctx = newContext(rm, cfg, null, opt);
         Result r = workers <= 1 ? SingleThreadEngine.run(frames, ctx)
                                 : MultiThreadEngine.run(frames, workers, 256, 64, false, ctx);
         Report.print(r, intOpt(opt, "--top", 25), intOpt(opt, "--show", 20));
@@ -72,13 +73,13 @@ public final class DpiMain {
         int[] workerCounts = opt.containsKey("--workers")
                 ? new int[]{intOpt(opt, "--workers", 4)} : new int[]{2, 4, Math.max(8, Runtime.getRuntime().availableProcessors())};
 
-        Result base = SingleThreadEngine.run(frames, new EngineContext(rm, cfg, null));
+        Result base = SingleThreadEngine.run(frames, newContext(rm, cfg, null, opt));
         System.out.println("Single-thread reference: " + base.stats().processed + " packets, "
                 + base.stats().totalAlerts() + " alerts, " + base.stats().flowsSeen + " flows, "
                 + base.stats().domains.size() + " domains");
         boolean allOk = true;
         for (int w : workerCounts) {
-            Result m = MultiThreadEngine.run(frames, w, 256, 64, false, new EngineContext(rm, cfg, null));
+            Result m = MultiThreadEngine.run(frames, w, 256, 64, false, newContext(rm, cfg, null, opt));
             List<String> diff = base.stats().diff(m.stats());
             System.out.printf(Locale.ROOT, "  %2d workers: %s%n", w, diff.isEmpty() ? "IDENTICAL" : "DIFFERENT -> " + diff);
             allOk &= diff.isEmpty();
@@ -97,7 +98,7 @@ public final class DpiMain {
 
         AlertSink.Csv csv = opt.containsKey("--alerts") ? new AlertSink.Csv(Path.of(opt.get("--alerts"))) : null;
         AlertSink sink = AlertSink.both(new AlertSink.Console(), csv);
-        EngineContext ctx = new EngineContext(rm, cfg, sink);
+        EngineContext ctx = newContext(rm, cfg, sink, opt);
 
         FrameSource source;
         String where;
@@ -187,6 +188,12 @@ public final class DpiMain {
         return rm;
     }
 
+    private static EngineContext newContext(RuleManager rm, DetectionConfig cfg, AlertSink sink, Map<String, String> opt) {
+        EngineContext ctx = new EngineContext(rm, cfg, sink);
+        ctx.ruleAlertsOnly = opt.containsKey("--rules-only");
+        return ctx;
+    }
+
     private static DetectionConfig config(Map<String, String> opt) {
         DetectionConfig c = new DetectionConfig();
         c.repeatThreshold = intOpt(opt, "--repeat", c.repeatThreshold);
@@ -215,7 +222,8 @@ public final class DpiMain {
                            [--replay file.pcap [--speed X]]
                   rules    <rules.txt>
                   selftest
-                Any command: --repeat N   (SYNs to one host:port in 10 s that count as repeated attempts, default 25)
+                Any command: --rules-only   (only alert on matches from your rules file)
+                             --repeat N   (SYNs to one host:port in 10 s that count as repeated attempts, default 25)
                              --spike-packets N   (default 1000)   --spike-bytes N   (default 5000000)
                 """);
     }

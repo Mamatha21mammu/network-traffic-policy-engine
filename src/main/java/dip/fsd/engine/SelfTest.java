@@ -20,6 +20,7 @@ final class SelfTest {
         heuristics();
         flows();
         traffic();
+        status();
         System.out.println(failures == 0 ? "selftest: all " + total + " checks passed" : "selftest: " + failures + " of " + total + " checks FAILED");
         return failures == 0;
     }
@@ -91,6 +92,30 @@ final class SelfTest {
         check(d != null && d.name().equals("www.abc") && d.type() == 28, "DNS question name + type (AAAA)");
         q[2] = (byte) 0x81;                                     // QR=1: a response, must be ignored
         check(DomainExtractor.dnsQuestion(q) == null, "DNS responses are ignored");
+    }
+
+    private static void status() {
+        Alert rule = new Alert(0, Alert.Type.DOMAIN_BLOCKLIST, Alert.Severity.HIGH, "a", "b", 443, "TLS", "x.com", "r", null);
+        Alert det = new Alert(0, Alert.Type.PORT_SCAN, Alert.Severity.MEDIUM, "a", "b", 1, "TCP", null, "r", null);
+        check("FLAGGED".equals(rule.status()), "a rule match is FLAGGED");
+        check("DETECTED".equals(det.status()), "a built-in detector alert is DETECTED");
+
+        // 40 different ports on one host: a port scan, and port 23 is on the rules list
+        RuleManager rm = new RuleManager();
+        rm.set(RuleSet.parse(List.of("block-port 23")));
+        byte[] mac1 = {2, 0, 0, 0, 0, 1}, mac2 = {2, 0, 0, 0, 0, 2};
+        int ipA = SyntheticPcap.ip(192, 168, 1, 5), ipB = SyntheticPcap.ip(34, 1, 2, 3);
+        for (boolean only : new boolean[]{false, true}) {
+            EngineContext c = new EngineContext(rm, null, null);
+            c.ruleAlertsOnly = only;
+            PacketAnalyzer an = new PacketAnalyzer(c);
+            Random r = new Random(3);
+            for (int p = 1; p <= 40; p++) an.process(new Frame(SyntheticPcap.tcp(mac2, mac1, ipA, ipB, 50000 + p, p, 0x02, 0, r), 1_000 + p * 10L));
+            an.finish();
+            Map<String, Long> got = an.stats().alertsByType;
+            check(got.getOrDefault("BLOCKED_PORT", 0L) == 1, "the port rule fires once (rules-only=" + only + ")");
+            check(only == !got.containsKey("PORT_SCAN"), "port-scan alerts appear only when rules-only is off, got " + got);
+        }
     }
 
     private static void traffic() {

@@ -213,6 +213,7 @@ public final class PacketAnalyzer {
 
     private void emit(Type type, Severity sev, String src, String dst, int port, String protocol,
                       String domain, String rule, String detail, long ts) {
+        if (ctx.ruleAlertsOnly && !type.ruleBased()) return;        // --rules-only: stay quiet unless a configured rule matched
         String key = type + "|" + src + "|" + dst + "|" + protocol + "|" + domain + "|" + rule;
         if (!dedupe.allow(key, ts)) { stats.alertsSuppressed++; return; }
         Alert a = new Alert(ts, type, sev, src, dst, port, protocol, domain, rule, detail);

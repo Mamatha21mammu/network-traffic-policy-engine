@@ -11,12 +11,23 @@ public record Alert(long tsMillis, Type type, Severity severity, String srcIp, S
 
     public enum Severity { LOW, MEDIUM, HIGH }
 
+    /** ruleBased = true when the alert exists because traffic matched a rule YOU wrote in the rules file. */
     public enum Type {
-        DOMAIN_BLOCKLIST, DOMAIN_WATCHLIST, BLOCKED_APP, BLOCKED_IP, BLOCKED_PORT,
-        PORT_SCAN, REPEATED_CONNECTIONS, SUSPICIOUS_DOMAIN, TRAFFIC_SPIKE
+        DOMAIN_BLOCKLIST(true), DOMAIN_WATCHLIST(true), BLOCKED_APP(true), BLOCKED_IP(true), BLOCKED_PORT(true),
+        PORT_SCAN(false), REPEATED_CONNECTIONS(false), SUSPICIOUS_DOMAIN(false), TRAFFIC_SPIKE(false);
+
+        private final boolean ruleBased;
+        Type(boolean ruleBased) { this.ruleBased = ruleBased; }
+        public boolean ruleBased() { return ruleBased; }
     }
 
-    public static final String STATUS = "FLAGGED";
+    /** Matched one of your configured rules. */
+    public static final String FLAGGED = "FLAGGED";
+    /** Found by a built-in detector (port scan, repeated attempts, odd name, traffic burst): no rule of yours involved. */
+    public static final String DETECTED = "DETECTED";
+
+    /** Nothing is blocked in Phase 5: the status says WHY the alert exists, not what was done to the traffic. */
+    public String status() { return type.ruleBased() ? FLAGGED : DETECTED; }
 
     private static final DateTimeFormatter TIME =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS").withZone(ZoneId.systemDefault());
@@ -45,7 +56,7 @@ public record Alert(long tsMillis, Type type, Severity severity, String srcIp, S
         if (protocol != null && !protocol.equals("-")) line(sb, "Protocol", protocol);
         line(sb, "Rule", rule);
         if (detail != null && !detail.isEmpty()) line(sb, "Detail", detail);
-        line(sb, "Status", STATUS);
+        line(sb, "Status", status());
         sb.append("=====================================================================");
         return sb.toString();
     }
@@ -60,7 +71,7 @@ public record Alert(long tsMillis, Type type, Severity severity, String srcIp, S
 
     public String csvLine() {
         return String.join(",", csv(time()), csv(severity.name()), csv(type.name()), csv(protocol), csv(srcIp),
-                csv(dstIp), String.valueOf(dstPort), csv(domain), csv(rule), csv(detail), csv(STATUS));
+                csv(dstIp), String.valueOf(dstPort), csv(domain), csv(rule), csv(detail), csv(status()));
     }
 
     private static String csv(String s) {
