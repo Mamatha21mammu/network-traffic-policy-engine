@@ -72,8 +72,7 @@ public class packetcapture {
                     < CAPTURE_DURATION_SECONDS * 1_000_000_000L) {
 
                 // Dispatch at most one packet, then return to the timer check.
-                handle.dispatch(1, packet -> {
-
+handle.dispatch(1, (Packet packet) -> {
                     stats.captured++;
 
                     long processingStart = System.nanoTime();
