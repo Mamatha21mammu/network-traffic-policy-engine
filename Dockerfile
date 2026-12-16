@@ -12,8 +12,10 @@ RUN sed -i 's/\r$//' mvnw && chmod +x mvnw
 RUN ./mvnw -B -q dependency:go-offline
 
 COPY src/ src/
-# Compiles, runs tests, and builds target/fsd-0.0.1-SNAPSHOT.jar
+# Compiles the code and runs the tests
 RUN ./mvnw -B package
+# Collect runtime jars so the DPI tools can run with a plain classpath
+RUN ./mvnw -B -q dependency:copy-dependencies -DoutputDirectory=target/libs -DincludeScope=runtime
 
 # ---------- Stage 2: small runtime image ----------
 FROM eclipse-temurin:23-jre
@@ -23,12 +25,18 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY --from=build /workspace/target/fsd-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=build /workspace/target/classes /app/classes
+COPY --from=build /workspace/target/libs /app/libs
+COPY rules.example.txt /app/rules.example.txt
+COPY testdata/ /app/testdata/
 
-# Helper command to run the benchmark tool (BenchmarkMain) inside the container
-RUN printf '#!/bin/sh\nexec java -Dloader.main=dip.fsd.engine.BenchmarkMain -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher "$@"\n' > /usr/local/bin/benchmark \
- && chmod +x /usr/local/bin/benchmark
+# Helper commands:  dpi <command>        -> dip.fsd.engine.DpiMain
+#                   benchmark <command>  -> dip.fsd.engine.BenchmarkMain
+RUN printf '#!/bin/sh\nexec java -cp "/app/classes:/app/libs/*" dip.fsd.engine.DpiMain "$@"\n' > /usr/local/bin/dpi \
+ && printf '#!/bin/sh\nexec java -cp "/app/classes:/app/libs/*" dip.fsd.engine.BenchmarkMain "$@"\n' > /usr/local/bin/benchmark \
+ && chmod +x /usr/local/bin/dpi /usr/local/bin/benchmark
 
-EXPOSE 8081
-# Default: start the Spring Boot app (it then asks for a network interface on stdin, so use -it)
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+# Default: run the built-in self-test. Pass other DpiMain commands after the image name, e.g.
+#   docker run --rm fsd analyze /app/testdata/leetcode-test.pcap --rules /app/rules.example.txt
+ENTRYPOINT ["dpi"]
+CMD ["selftest"]
