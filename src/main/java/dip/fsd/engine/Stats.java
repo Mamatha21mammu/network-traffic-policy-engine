@@ -29,7 +29,7 @@ public final class Stats {
     public long alerts;                                   // raw port-scan hits (before de-duplication), as in earlier phases
     public long dnsQueries, tlsClientHello, tlsSni, httpHost;
     public long flowsSeen, flowsClassified;
-    public long alertsSuppressed, alertLogOverflow;
+    public long alertsSuppressed, alertsGrouped, alertLogOverflow;
     public final HashMap<String, DomainCount> domains = new HashMap<>();
     public final TreeMap<String, AppCount> apps = new TreeMap<>();
     public final TreeMap<String, Long> alertsByType = new TreeMap<>();
@@ -41,6 +41,18 @@ public final class Stats {
     public void addAlert(Alert a) {
         alertsByType.merge(a.type().name(), 1L, Long::sum);
         if (alertLog.size() < ALERT_LOG_CAP) alertLog.add(a); else alertLogOverflow++;
+    }
+
+    /** Folds name-based rule alerts into one alert per site (see SiteGrouper). Called once, after all workers are merged. */
+    public void regroupSites(long windowMs) {
+        if (alertLogOverflow > 0) return;                  // the list is incomplete: keep exact per-match counts instead
+        List<Alert> sorted = sortedAlerts();
+        List<Alert> grouped = SiteGrouper.group(sorted, windowMs);
+        alertsGrouped += sorted.size() - grouped.size();
+        alertLog.clear();
+        alertLog.addAll(grouped);
+        alertsByType.clear();
+        for (Alert a : grouped) alertsByType.merge(a.type().name(), 1L, Long::sum);
     }
 
     public long totalAlerts() {
@@ -62,7 +74,7 @@ public final class Stats {
         dnsQueries += o.dnsQueries; tlsClientHello += o.tlsClientHello;
         tlsSni += o.tlsSni; httpHost += o.httpHost;
         flowsSeen += o.flowsSeen; flowsClassified += o.flowsClassified;
-        alertsSuppressed += o.alertsSuppressed; alertLogOverflow += o.alertLogOverflow;
+        alertsSuppressed += o.alertsSuppressed; alertsGrouped += o.alertsGrouped; alertLogOverflow += o.alertLogOverflow;
         for (Map.Entry<String, DomainCount> e : o.domains.entrySet()) {
             DomainCount d = domain(e.getKey());
             d.dns += e.getValue().dns; d.tls += e.getValue().tls; d.http += e.getValue().http;
@@ -88,6 +100,7 @@ public final class Stats {
         cmp(d, "http hosts", httpHost, o.httpHost); cmp(d, "flows", flowsSeen, o.flowsSeen);
         cmp(d, "flows classified", flowsClassified, o.flowsClassified);
         cmp(d, "alerts suppressed", alertsSuppressed, o.alertsSuppressed);
+        cmp(d, "alerts grouped", alertsGrouped, o.alertsGrouped);
 
         if (domains.size() != o.domains.size()) d.add("domain list size");
         else for (Map.Entry<String, DomainCount> e : domains.entrySet()) {
@@ -124,7 +137,7 @@ public final class Stats {
         System.out.println("  HTTP Host headers : " + httpHost);
         System.out.println("  Unique domains    : " + domains.size());
         System.out.println("  Flows             : " + flowsSeen + " (named: " + flowsClassified + ")");
-        System.out.println("  Alerts raised     : " + totalAlerts() + " (suppressed duplicates: " + alertsSuppressed + ")");
+        System.out.println("  Alerts raised     : " + totalAlerts() + " (suppressed duplicates: " + alertsSuppressed + ", grouped by site: " + alertsGrouped + ")");
     }
 
     /** Prints the most-seen domains, busiest first. */

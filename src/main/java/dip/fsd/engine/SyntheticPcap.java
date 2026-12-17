@@ -129,7 +129,7 @@ public final class SyntheticPcap {
                 ("GET /index.html HTTP/1.1\r\nHost: " + domain + "\r\nUser-Agent: demo\r\nAccept: */*\r\n\r\n").getBytes());
     }
 
-    private static byte[] withPayload(byte[] dm, byte[] sm, int src, int dst, int proto, int sp, int dp, int flags, byte[] pl) {
+    static byte[] withPayload(byte[] dm, byte[] sm, int src, int dst, int proto, int sp, int dp, int flags, byte[] pl) {
         int l4 = proto == 6 ? 20 : 8;
         ByteBuffer b = ByteBuffer.allocate(14 + 20 + l4 + pl.length);
         eth(b, dm, sm, 0x0800);
@@ -144,7 +144,7 @@ public final class SyntheticPcap {
         return b.array();
     }
 
-    private static byte[] dnsQuery(String name, Random r2) {
+    static byte[] dnsQuery(String name, Random r2) {
         ByteBuffer b = ByteBuffer.allocate(12 + name.length() + 2 + 4);
         b.putShort((short) r2.nextInt(65536)).putShort((short) 0x0100).putShort((short) 1)
          .putShort((short) 0).putShort((short) 0).putShort((short) 0);
@@ -154,7 +154,7 @@ public final class SyntheticPcap {
     }
 
     /** A minimal but well-formed TLS 1.3-style ClientHello carrying an SNI extension. */
-    private static byte[] clientHello(String host, Random r2) {
+    static byte[] clientHello(String host, Random r2) {
         byte[] h = host.getBytes();
         int sniExt = 2 + 1 + 2 + h.length;                                  // list len + type + name len + name
         int exts = (4 + sniExt) + 7;                                        // sni ext + supported_versions ext

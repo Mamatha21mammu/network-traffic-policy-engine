@@ -43,5 +43,6 @@ public final class EngineContext {
     public synchronized void finalizeInto(Stats total) {
         scanTraffic(true);
         total.merge(global);
+        total.regroupSites(cfg.alertCooldownMs);           // one alert per site
     }
 }

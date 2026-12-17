@@ -58,8 +58,21 @@ public final class Report {
             for (Map.Entry<String, Long> e : s.alertsByType.entrySet()) System.out.println(fmt("  %-22s %,d", e.getKey(), e.getValue()));
             System.out.println(fmt("  %-22s %,d  (identical alerts within the cooldown are counted here, not repeated)",
                     "duplicates suppressed", s.alertsSuppressed));
+            System.out.println(fmt("  %-22s %,d  (further matches of the same site from the same source, folded into one alert)",
+                    "grouped by site", s.alertsGrouped));
             if (alertBlocks < 0) {
-                System.out.println("\n(each alert was printed above, as it happened)");
+                List<Alert> sites = new ArrayList<>();
+                for (Alert a : s.sortedAlerts()) if (SiteGrouper.groupable(a)) sites.add(a);
+                if (!sites.isEmpty()) {
+                    System.out.println("\nSites that matched your rules (one line per site and source):");
+                    for (int i = 0; i < Math.min(sites.size(), 20); i++) {
+                        Alert a = sites.get(i);
+                        System.out.println(fmt("  %s  %-6s %-16s %s", a.time().substring(11, 19), a.severity(), a.srcIp(), a.rule()));
+                        if (a.detail() != null) System.out.println("            " + a.detail());
+                    }
+                    if (sites.size() > 20) System.out.println("  ... " + (sites.size() - 20) + " more");
+                }
+                System.out.println("\n(each alert was printed above, as it happened; matches for a site already shown are folded together)");
                 System.out.println(bar);
                 return;
             }

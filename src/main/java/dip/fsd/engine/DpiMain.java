@@ -97,7 +97,7 @@ public final class DpiMain {
         DetectionConfig cfg = config(opt);
 
         AlertSink.Csv csv = opt.containsKey("--alerts") ? new AlertSink.Csv(Path.of(opt.get("--alerts"))) : null;
-        AlertSink sink = AlertSink.both(new AlertSink.Console(), csv);
+        AlertSink sink = AlertSink.perSite(AlertSink.both(new AlertSink.Console(), csv), cfg.alertCooldownMs);
         EngineContext ctx = newContext(rm, cfg, sink, opt);
 
         FrameSource source;
