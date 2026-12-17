@@ -18,10 +18,15 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.Scanner;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class packetcapture {
 
     private static final int CAPTURE_DURATION_SECONDS = 60;
+
+    // Set -DshowPackets=false to hide the per-packet raw/parsed dump (only alerts and reports stay on screen).
+    private static final boolean SHOW_PACKETS =
+            !"false".equalsIgnoreCase(System.getProperty("showPackets", "true"));
 
     static class Stats {
         long captured = 0;
@@ -75,15 +80,17 @@ public class packetcapture {
 
             // PHASE 5: the detection engine runs alongside the original processing below
             Phase5 phase5 = Phase5.start();
+            phase5.installStopHook();   // Ctrl+C now ends the capture and prints the reports
 
             System.out.println("\nSingle-threaded benchmark started...");
             System.out.println("Duration: "
                     + CAPTURE_DURATION_SECONDS + " seconds");
+            System.out.println("Press Ctrl+C at any time to stop early and see the results.");
             System.out.println("Waiting for packets...\n");
 
             long startTime = System.nanoTime();
 
-            while (System.nanoTime() - startTime
+            while (!phase5.stopRequested() && System.nanoTime() - startTime
                     < CAPTURE_DURATION_SECONDS * 1_000_000_000L) {
 
                 phase5.reloadRulesIfDue();
@@ -92,16 +99,18 @@ public class packetcapture {
 
                     stats.captured++;
 
-                    System.out.println("\n========================================");
-                    System.out.println("Packet Number: " + stats.captured);
-                    System.out.println("Packet Size: "
-                            + packet.length() + " bytes");
+                    if (SHOW_PACKETS) {
+                        System.out.println("\n========================================");
+                        System.out.println("Packet Number: " + stats.captured);
+                        System.out.println("Packet Size: "
+                                + packet.length() + " bytes");
 
-                    // STEP 1: Print raw packet
-                    printRawPacket(packet.getRawData());
+                        // STEP 1: Print raw packet
+                        printRawPacket(packet.getRawData());
 
-                    // STEP 2: Print parsed packet
-                    printParsedPacket(packet);
+                        // STEP 2: Print parsed packet
+                        printParsedPacket(packet);
+                    }
 
                     long processingStart = System.nanoTime();
 
@@ -120,6 +129,10 @@ public class packetcapture {
             }
 
             long endTime = System.nanoTime();
+
+            if (phase5.stopRequested()) {
+                System.out.println("\nCtrl+C received: stopping and building the results ...");
+            }
 
             double elapsedSeconds =
                     (endTime - startTime) / 1_000_000_000.0;
@@ -149,6 +162,7 @@ public class packetcapture {
         private final EngineContext context;
         private final PacketAnalyzer analyzer;
         private long lastRuleCheck = System.nanoTime();
+        private final AtomicBoolean stop = new AtomicBoolean();
 
         private Phase5(RuleManager rules, EngineContext context) {
             this.rules = rules;
@@ -177,6 +191,24 @@ public class packetcapture {
             context.ruleAlertsOnly = Boolean.getBoolean("rulesOnly");
             return new Phase5(rules, context);
         }
+
+        /**
+         * Makes Ctrl+C a clean stop: it only raises a flag. The capture loop notices the flag, ends,
+         * and the benchmark results and the Phase 5 report are printed before Java exits.
+         */
+        void installStopHook() {
+            Thread mainThread = Thread.currentThread();
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                stop.set(true);
+                try {
+                    mainThread.join();          // wait until main has printed the results
+                } catch (InterruptedException ignored) {
+                    // exiting anyway
+                }
+            }));
+        }
+
+        boolean stopRequested() { return stop.get(); }
 
         /** Picks up edits to the rules file while the capture is running (checked every 2 seconds). */
         void reloadRulesIfDue() {
